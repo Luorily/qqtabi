@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <queries>
+        <package android:name="io.github.luorily.qqtabi" />
+        <package android:name="com.tencent.mobileqq" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name">
+
+        <!-- 桌面图标 / LSPosed 模块设置引导页：提供一键跨进程唤起 QQ 内轻旅设置 -->
+        <activity
+            android:name=".DebugActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.Tabi">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity>
+
+        <!-- 宿主进程内通过 ActProxy 接管拉起的轻旅主设置页 -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Tabi" />
+
+        <!-- 群白名单管理页（同样运行在 QQ 进程内） -->
+        <activity
+            android:name=".GroupListActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Tabi" />
+
+        <!-- Standalone Xposed module registration (legacy API 82). -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="QQ 轻旅：旅行省流模式（群聊图片按需下载 + 选图低清压缩发送）" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+    </application>
+
+</manifest>

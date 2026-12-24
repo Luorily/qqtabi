@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- 对齐 QQ 原生 QUI 夜间配色 -->
+    <color name="bg">#0F0F12</color>
+    <color name="card">#1C1C1E</color>
+    <color name="surface_subtle">#28282C</color>
+    <color name="border_subtle">#1FFFFFFF</color>
+    <color name="text_primary">#F0F0F2</color>
+    <color name="text_secondary">#8E8E93</color>
+    <color name="accent">#0088FF</color>
+    <color name="accent_wash">#260088FF</color>
+    <color name="ok">#4ADE80</color>
+    <color name="ok_wash">#264ADE80</color>
+    <color name="divider">#2C2C2E</color>
+    <color name="danger">#FF5B45</color>
+    <color name="danger_wash">#26FF5B45</color>
+
+</resources>

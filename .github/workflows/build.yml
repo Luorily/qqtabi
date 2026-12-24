@@ -1,0 +1,88 @@
+name: Build & Release APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls -1 "$ANDROID_HOME/platforms" || true
+          BT=$(ls -1d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$BT" ]; then echo "no build-tools found"; exit 1; fi
+          echo "build-tools=$BT"
+
+      - name: Grant gradlew exec bit
+        run: chmod +x gradlew
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}
+
+      - name: Provide signing config
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::notice::No custom signing secrets configured - building with fallback debug key."
+            exit 0
+          fi
+          mkdir -p keystore
+          echo "$KEYSTORE_B64" | base64 -d > keystore/qqtabi.jks
+          cat > signing.properties <<EOF
+          storeFile=../keystore/qqtabi.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+      - name: Run unit tests and build release APKs
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          ./gradlew :app:testLegacyDebugUnitTest :app:testModernDebugUnitTest :app:assembleLegacyRelease :app:assembleModernRelease
+
+      - name: Prepare release artifacts and SHA-256 checksums
+        run: |
+          LABEL="${GITHUB_REF_NAME}"
+          mkdir -p dist
+          cp app/build/outputs/apk/modern/release/app-modern-release.apk "dist/qqtabi-${LABEL}-modern-release.apk"
+          cp app/build/outputs/apk/legacy/release/app-legacy-release.apk "dist/qqtabi-${LABEL}-legacy-release.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Upload Modern APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qq-tabi-modern-release
+          path: app/build/outputs/apk/modern/release/app-modern-release.apk
+
+      - name: Upload Legacy APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qq-tabi-legacy-release
+          path: app/build/outputs/apk/legacy/release/app-legacy-release.apk

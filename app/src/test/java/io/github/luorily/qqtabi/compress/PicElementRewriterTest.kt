@@ -1,0 +1,72 @@
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+package io.github.luorily.qqtabi.compress
+
+import io.github.luorily.qqtabi.config.TabiConfig
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class PicElementRewriterTest {
+
+    private class FakePicElement(
+        var picSubType: Int = 0,
+        var sourcePath: String = "",
+        var picWidth: Int = 4000,
+        var picHeight: Int = 3000,
+        var fileSize: Long = 5_000_000L,
+        var md5HexStr: String = "ABCDEF0123456789ABCDEF0123456789",
+        var fileName: String = "IMG_001.PNG",
+        var original: Boolean = false,
+        var thumbPath: MutableMap<Int, String> = mutableMapOf(0 to "/old/thumb.jpg"),
+    )
+
+    private class FakeMsgElement(val picElement: FakePicElement?)
+
+    @Test
+    fun rewritesStandardPhotoAndSkipsEmoji() {
+        val tmpDir = File(System.getProperty("java.io.tmpdir"), "qqtabi_test_${System.nanoTime()}").apply { mkdirs() }
+        val outImg = File(tmpDir, "compressed.jpg").apply { writeBytes(ByteArray(64_000)) }
+        try {
+            val photo = FakePicElement(picSubType = 0, sourcePath = "/sdcard/DCIM/a.png")
+            val emoji = FakePicElement(picSubType = 1, sourcePath = "/sdcard/emoji/b.png")
+            val elements = listOf(FakeMsgElement(photo), FakeMsgElement(emoji))
+
+            val summary = PicElementRewriter.rewriteElements(
+                elements = elements,
+                cacheBaseDir = tmpDir,
+                spec = TabiConfig.DEFAULT.compressSpec(),
+                compressor = { _, _, _ ->
+                    ImageCompressor.Result.Compressed(
+                        outputFile = outImg,
+                        width = 1280,
+                        height = 960,
+                        sizeBytes = 64_000L,
+                        md5HexLower = "00112233445566778899aabbccddeeff",
+                        originalBytes = 5_000_000L,
+                    )
+                },
+            )
+
+            assertEquals(1, summary.rewrittenCount)
+            assertEquals(5_000_000L - 64_000L, summary.savedBytes)
+            assertEquals(outImg.absolutePath, photo.sourcePath)
+            assertEquals(1280, photo.picWidth)
+            assertEquals(960, photo.picHeight)
+            assertEquals(64_000L, photo.fileSize)
+            assertEquals("00112233445566778899AABBCCDDEEFF", photo.md5HexStr)
+            assertEquals("IMG_001.jpg", photo.fileName)
+            assertTrue(photo.original)
+            assertTrue(photo.thumbPath.isEmpty())
+
+            // Emoji untouched
+            assertEquals("/sdcard/emoji/b.png", emoji.sourcePath)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+}

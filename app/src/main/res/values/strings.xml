@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QQ 轻旅</string>
+    <string name="settings_title">轻旅设置</string>
+    <string name="debug_title">QQ 轻旅</string>
+    <string name="debug_body">1. 在 LSPosed 管理器中启用「QQ 轻旅」，作用域勾选 QQ（com.tencent.mobileqq）。\n2. 强行停止并重新打开 QQ。\n3. 在 QQ 的「设置 → 功能 → 通用 / 口癖设置」正下方点击「轻旅设置」，或直接点上方按钮跳转。\n4. 开启旅行模式后：\n   • 选图/预览栏「原图」旁会出现「低清」按钮（单击开关，长按调参）；\n   • 群聊图片按需下载（当前可先开启调试探针抓取真机富媒体日志校验）。</string>
+    <string name="debug_version_line">模块版本：%1$s</string>
+    <string name="debug_qq_line">宿主 QQ：%1$s</string>
+
+    <string name="travel_mode_title">旅行模式（省流总开关）</string>
+    <string name="travel_mode_subtitle">开启后自动生效群图按需下载与低清发图默认策略</string>
+
+    <string name="config_unreadable_title">无法读取配置文件</string>
+    <string name="config_unreadable_hint">当前配置无法从 QQ 目录读取，暂显示默认值；保存时会重新写入。</string>
+    <string name="reload_config_label">从磁盘重载配置</string>
+    <string name="clear_cache_label">清理低清临时缓存</string>
+    <string name="about_label">关于 QQ 轻旅</string>
+    <string name="reset_config_label">恢复默认配置</string>
+</resources>

@@ -1,0 +1,15 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+.cxx/
+
+# Signing secrets must never be committed.
+keystore/
+*.jks
+*.keystore
+*.p12
+signing.properties
