@@ -15,14 +15,17 @@ class PicElementRewriterTest {
 
     private class FakePicElement(
         var picSubType: Int = 0,
+        var picType: Int = 1001,
         var sourcePath: String = "",
         var picWidth: Int = 4000,
         var picHeight: Int = 3000,
         var fileSize: Long = 5_000_000L,
+        var thumbFileSize: Int = 200_000,
         var md5HexStr: String = "ABCDEF0123456789ABCDEF0123456789",
-        var fileName: String = "IMG_001.PNG",
+        var originImageMd5: String = "ABCDEF0123456789ABCDEF0123456789",
+        var fileName: String = "ABCDEF0123456789ABCDEF0123456789.png",
         var original: Boolean = false,
-        var thumbPath: MutableMap<Int, String> = mutableMapOf(0 to "/old/thumb.jpg"),
+        var thumbPath: MutableMap<Int, String> = mutableMapOf(0 to "/old/thumb.jpg", 720 to "/old/thumb_720.jpg"),
     )
 
     private class FakeMsgElement(val picElement: FakePicElement?)
@@ -58,15 +61,40 @@ class PicElementRewriterTest {
             assertEquals(1280, photo.picWidth)
             assertEquals(960, photo.picHeight)
             assertEquals(64_000L, photo.fileSize)
+            assertEquals(64_000, photo.thumbFileSize)
+            assertEquals(1000, photo.picType)
             assertEquals("00112233445566778899AABBCCDDEEFF", photo.md5HexStr)
-            assertEquals("IMG_001.jpg", photo.fileName)
+            assertEquals("00112233445566778899AABBCCDDEEFF", photo.originImageMd5)
+            assertEquals("00112233445566778899AABBCCDDEEFF.jpg", photo.fileName)
             assertTrue(photo.original)
-            assertTrue(photo.thumbPath.isEmpty())
+            assertEquals(outImg.absolutePath, photo.thumbPath[0])
+            assertEquals(outImg.absolutePath, photo.thumbPath[720])
 
             // Emoji untouched
             assertEquals("/sdcard/emoji/b.png", emoji.sourcePath)
         } finally {
             tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun copiesIntoQqOwnedNtDataOriDirWhenSourceIsInsideNtData() {
+        val tmpRoot = File(System.getProperty("java.io.tmpdir"), "qqtabi_nt_${System.nanoTime()}")
+        val oriDir = File(tmpRoot, "com.tencent.mobileqq/nt_data/Pic/2026-12/Ori").apply { mkdirs() }
+        val srcFile = File(oriDir, "oldmd5.png").apply { writeBytes(ByteArray(2048)) }
+        val cacheDir = File(tmpRoot, "cache").apply { mkdirs() }
+        val compressed = File(cacheDir, "tabi_1.jpg").apply { writeBytes(ByteArray(512)) }
+        try {
+            val placed = PicElementRewriter.placeCanonicalOutputIfQqOwned(
+                srcFile = srcFile,
+                compressedFile = compressed,
+                md5Lower = "00112233445566778899aabbccddeeff",
+            )
+            assertEquals(File(oriDir, "00112233445566778899aabbccddeeff.jpg").absolutePath, placed.absolutePath)
+            assertTrue(placed.isFile)
+            assertEquals(512L, placed.length())
+        } finally {
+            tmpRoot.deleteRecursively()
         }
     }
 }

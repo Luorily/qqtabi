@@ -60,6 +60,21 @@ object DownloadProbe {
         }
     }
 
+    fun recordSendEvent(
+        ctx: Context?,
+        processName: String,
+        stage: String,
+        pic: Any,
+        detail: String,
+    ) {
+        val picSummary = describeArg(pic, maxFields = 32, maxStrLen = 140)
+        val line = "[$processName][$stage] $detail | $picSummary"
+        Log.i(TAG, line)
+        if (ctx != null) {
+            appendToDisk(ctx, line)
+        }
+    }
+
     fun readRecentLogs(ctx: Context, maxChars: Int = 16_000): String {
         val f = logFile(ctx) ?: return ""
         if (!f.isFile) return ""
@@ -93,19 +108,25 @@ object DownloadProbe {
         }
     }
 
-    private fun describeArg(obj: Any): String {
+    private fun describeArg(obj: Any, maxFields: Int = 18, maxStrLen: Int = 48): String {
         if (obj is Number || obj is Boolean || obj is CharSequence) return obj.toString()
         val cls = obj.javaClass
         if (!cls.name.startsWith("com.tencent.")) return cls.simpleName
         val fields = Reflect.hierarchyFields(cls, maxDepth = 3)
         if (fields.isEmpty()) return cls.simpleName
-        val parts = ArrayList<String>(16)
+        val parts = ArrayList<String>(minOf(fields.size, maxFields))
         for (f in fields) {
-            if (parts.size >= 18) break
+            if (parts.size >= maxFields) break
             val v = runCatching { f.get(obj) }.getOrNull() ?: continue
             val formatted = when (v) {
                 is Number, is Boolean -> v.toString()
-                is CharSequence -> "\"${v.toString().take(40)}\""
+                is CharSequence -> "\"${v.toString().take(maxStrLen)}\""
+                is Map<*, *> -> {
+                    val entries = v.entries.take(4).joinToString(",") { (k, mv) ->
+                        "$k=${mv?.toString()?.take(80)}"
+                    }
+                    "{$entries}"
+                }
                 else -> v.javaClass.simpleName
             }
             parts.add("${f.name}=$formatted")

@@ -14,6 +14,7 @@ import io.github.luorily.qqtabi.compress.PicElementRewriter
 import io.github.luorily.qqtabi.compress.TempCacheCleaner
 import io.github.luorily.qqtabi.config.ConfigBridge
 import io.github.luorily.qqtabi.media.DownloadInterceptor
+import io.github.luorily.qqtabi.media.DownloadProbe
 import io.github.luorily.qqtabi.media.DownloadTicketStore
 import io.github.luorily.qqtabi.ui.PhotoPickerInjector
 import io.github.luorily.qqtabi.ui.QqSettingsInjector
@@ -88,12 +89,34 @@ object TabiCore {
         if (elements.isEmpty()) return
 
         val nowMs = SystemClock.elapsedRealtime()
+        val cfg = ConfigBridge.getCachedOrDefault()
+
+        // 自己发出的消息提前颁发放行票据，防止旅行模式下刚发的图被下载拦截器误挡
+        val msgId = (args.getOrNull(0) as? Number)?.toLong() ?: 0L
+        val peerUid = args.getOrNull(1)?.let { ContactResolver.peerUidOf(it) }
+        if (cfg.travelModeEnabled && msgId != 0L && !peerUid.isNullOrBlank()) {
+            ticketStore.grantForElement(
+                peerUid = peerUid,
+                msgId = msgId,
+                elementId = 0L,
+                nowMs = nowMs,
+                ttlMs = cfg.ticketTtlSeconds * 1000L,
+            )
+        }
+
         val sel = runtimeState.readLowResSelection(nowMs)
         if (!sel.active) return
 
         val app = hostApp ?: return
-        val cfg = ConfigBridge.getCachedOrDefault()
         val spec = sel.effectiveSpec(cfg)
+
+        val probeLogger: ((String, Any, String) -> Unit)? = if (cfg.enableDownloadProbe) {
+            { stage, pic, detail ->
+                DownloadProbe.recordSendEvent(app, processName, stage, pic, detail)
+            }
+        } else {
+            null
+        }
 
         runCatching {
             val summary = PicElementRewriter.rewriteElements(
@@ -101,6 +124,7 @@ object TabiCore {
                 cacheBaseDir = app.cacheDir,
                 spec = spec,
                 verboseLog = cfg.verboseLog,
+                probeLogger = probeLogger,
             )
             if (summary.rewrittenCount > 0) {
                 runtimeState.recordCompression(summary.savedBytes)
