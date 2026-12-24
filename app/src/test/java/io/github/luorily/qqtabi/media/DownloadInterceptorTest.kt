@@ -30,9 +30,9 @@ class DownloadInterceptorTest {
             msgId = 42L,
             elementId = 7L,
             downloadType = 2,
-            thumbSize = 198,
-            triggerType = 0,
-            downSourceType = 0,
+            thumbSize = 720,
+            triggerType = 1,
+            downSourceType = 1,
             subType = 0,
         )
         assertEquals(
@@ -40,16 +40,25 @@ class DownloadInterceptorTest {
             DownloadInterceptor.decide(autoReq, cfg, tickets, nowMs = 1_000L).first,
         )
 
-        // 手动触发后放行并自动颁发短期票据
-        val manualReq = autoReq.copy(triggerType = 1)
+        // 用户手动点击打开大图（triggerType == 0, downSourceType == 2）后放行并颁发短期票据
+        val manualReq = autoReq.copy(triggerType = 0, downSourceType = 2)
         assertEquals(
             DownloadInterceptor.Decision.ALLOW,
             DownloadInterceptor.decide(manualReq, cfg, tickets, nowMs = 2_000L).first,
         )
-        // 随后同一张图的附属请求（即使 triggerType == 0）也会命中放行票据
+        // 随后同一张图查看原图或返回聊天页刷新气泡（即使 triggerType == 1）也会命中放行票据
         assertEquals(
             DownloadInterceptor.Decision.ALLOW,
             DownloadInterceptor.decide(autoReq, cfg, tickets, nowMs = 3_000L).first,
+        )
+        assertEquals(
+            DownloadInterceptor.Decision.ALLOW,
+            DownloadInterceptor.decide(
+                manualReq.copy(downloadType = 1, thumbSize = 0),
+                cfg,
+                tickets,
+                nowMs = 3_500L,
+            ).first,
         )
 
         // 白名单群放行

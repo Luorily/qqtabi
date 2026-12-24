@@ -87,8 +87,20 @@ object DownloadInterceptor {
             return Decision.ALLOW to "emoji_exempt"
         }
 
-        // 2) QQNT 请求自带手动触发标记（triggerType == 1 为用户主动触发）
-        if (meta.triggerType != null && meta.triggerType == 1) {
+        // 2) 持有点击放行票据（点开大图后再查看原图或返回聊天页刷新气泡均直接放行）
+        if (tickets.isAllowed(meta.peerUid, meta.msgId, meta.elementId, nowMs)) {
+            return Decision.ALLOW to "ticket_allow"
+        }
+
+        // 3) QQNT 真机校准：
+        //    - triggerType == 1（通常伴随 downSourceType == 1）：进群 AIO 自动预拉缩略图 -> 拦截
+        //    - triggerType == 0（通常伴随 downSourceType == 2）：用户主动点击打开大图 / 查看原图 -> 放行并颁发短期票据
+        val isManual = when {
+            meta.triggerType != null -> meta.triggerType == 0
+            meta.downSourceType != null -> meta.downSourceType == 2
+            else -> false
+        }
+        if (isManual) {
             if (!meta.peerUid.isNullOrBlank() && meta.msgId != 0L) {
                 tickets.grantForElement(
                     peerUid = meta.peerUid,
@@ -101,12 +113,7 @@ object DownloadInterceptor {
             return Decision.ALLOW to "manual_trigger"
         }
 
-        // 3) 持有点击放行票据（点击气泡或打开大图预览时颁发）
-        if (tickets.isAllowed(meta.peerUid, meta.msgId, meta.elementId, nowMs)) {
-            return Decision.ALLOW to "ticket_allow"
-        }
-
-        // 4) 拦截自动拉取（典型为 triggerType == 0 或缩略图后台预拉）
+        // 4) 拦截自动拉取（triggerType == 1 等后台/气泡自动预拉）
         return Decision.BLOCK to "auto_download_blocked"
     }
 

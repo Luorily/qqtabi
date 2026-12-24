@@ -45,8 +45,12 @@ object DownloadProbe {
         val stackHint = Throwable().stackTrace
             .asSequence()
             .filter { it.className.startsWith("com.tencent.") }
-            .take(4)
-            .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+            .take(5)
+            .joinToString(" <- ") { frame ->
+                val parts = frame.className.split('.')
+                val shortCls = if (parts.size >= 2) "${parts[parts.size - 2]}.${parts.last()}" else frame.className
+                "$shortCls.${frame.methodName}:${frame.lineNumber}"
+            }
 
         val line = "[$processName][$decision] $methodName($reqSummary) stack=[$stackHint]"
         Log.i(TAG, line)
