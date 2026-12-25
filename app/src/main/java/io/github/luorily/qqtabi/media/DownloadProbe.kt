@@ -67,12 +67,59 @@ object DownloadProbe {
         pic: Any,
         detail: String,
     ) {
-        val picSummary = describeArg(pic, maxFields = 32, maxStrLen = 140)
+        val picSummary = describeArg(pic, maxFields = 48, maxStrLen = 300, maxNestedDepth = 1)
         val line = "[$processName][$stage] $detail | $picSummary"
         Log.i(TAG, line)
         if (ctx != null) {
             appendToDisk(ctx, line)
         }
+    }
+
+    fun recordSendContext(
+        ctx: Context?,
+        processName: String,
+        stage: String,
+        msgId: Long,
+        peerUid: String?,
+        chatType: Int?,
+        msgElement: Any?,
+        pic: Any?,
+        msgAttrs: Any?,
+    ) {
+        val elemStr = msgElement?.let { describeArg(it, maxFields = 24, maxStrLen = 120, maxNestedDepth = 0) } ?: "null"
+        val attrsStr = describeMapOrObj(msgAttrs, maxEntries = 12, maxStrLen = 160)
+        val nullFields = pic?.let { listNullFieldNames(it) }.orEmpty()
+        val line = "[$processName][$stage] msgId=$msgId peer=$peerUid chatType=$chatType " +
+            "attrs=$attrsStr elem=$elemStr picNulls=[${nullFields.joinToString(",")}]"
+        Log.i(TAG, line)
+        if (ctx != null) {
+            appendToDisk(ctx, line)
+        }
+    }
+
+    fun recordLine(
+        ctx: Context?,
+        processName: String,
+        stage: String,
+        detail: String,
+    ) {
+        val line = "[$processName][$stage] $detail"
+        Log.i(TAG, line)
+        if (ctx != null) {
+            appendToDisk(ctx, line)
+        }
+    }
+
+    fun recordKernelEvent(
+        ctx: Context?,
+        processName: String,
+        stage: String,
+        args: Array<out Any?>?,
+    ) {
+        val summary = args?.mapIndexed { idx, arg ->
+            if (arg == null) "arg$idx=null" else "arg$idx=${describeArg(arg, maxFields = 36, maxStrLen = 240, maxNestedDepth = 2)}"
+        }?.joinToString(" | ").orEmpty()
+        recordLine(ctx, processName, stage, summary)
     }
 
     fun readRecentLogs(ctx: Context, maxChars: Int = 16_000): String {
@@ -108,8 +155,60 @@ object DownloadProbe {
         }
     }
 
-    private fun describeArg(obj: Any, maxFields: Int = 18, maxStrLen: Int = 48): String {
-        if (obj is Number || obj is Boolean || obj is CharSequence) return obj.toString()
+    private fun listNullFieldNames(obj: Any): List<String> {
+        val cls = obj.javaClass
+        if (!cls.name.startsWith("com.tencent.")) return emptyList()
+        val fields = Reflect.hierarchyFields(cls, maxDepth = 3)
+        val out = ArrayList<String>(16)
+        for (f in fields) {
+            if (runCatching { f.get(obj) }.getOrNull() == null) {
+                out.add(f.name)
+            }
+        }
+        return out
+    }
+
+    private fun describeMapOrObj(obj: Any?, maxEntries: Int, maxStrLen: Int): String {
+        if (obj == null) return "null"
+        if (obj is Map<*, *>) {
+            val entries = obj.entries.take(maxEntries).joinToString(",") { (k, v) ->
+                val valStr = if (v == null) "null" else describeArg(v, maxFields = 16, maxStrLen = maxStrLen, maxNestedDepth = 1)
+                "$k=$valStr"
+            }
+            return "{size=${obj.size}: $entries}"
+        }
+        return describeArg(obj, maxFields = 16, maxStrLen = maxStrLen, maxNestedDepth = 1)
+    }
+
+    private fun describeArg(
+        obj: Any,
+        maxFields: Int = 18,
+        maxStrLen: Int = 48,
+        maxNestedDepth: Int = 0,
+    ): String {
+        if (obj is Number || obj is Boolean || obj is CharSequence) return obj.toString().take(maxStrLen)
+        if (obj is Map<*, *>) {
+            val entries = obj.entries.take(6).joinToString(",") { (k, mv) ->
+                val vStr = when (mv) {
+                    null -> "null"
+                    is Number, is Boolean -> mv.toString()
+                    is CharSequence -> "\"${mv.toString().take(maxStrLen)}\""
+                    else -> if (maxNestedDepth > 0 && mv.javaClass.name.startsWith("com.tencent.")) {
+                        describeArg(mv, maxFields = 12, maxStrLen = maxStrLen, maxNestedDepth = maxNestedDepth - 1)
+                    } else {
+                        mv.javaClass.simpleName
+                    }
+                }
+                "$k=$vStr"
+            }
+            return "{${if (obj.size > 6) "size=${obj.size}," else ""}$entries}"
+        }
+        if (obj is Collection<*>) {
+            val items = obj.take(3).joinToString(",") { item ->
+                if (item == null) "null" else describeArg(item, maxFields = 14, maxStrLen = maxStrLen, maxNestedDepth = (maxNestedDepth - 1).coerceAtLeast(0))
+            }
+            return "[size=${obj.size}:$items]"
+        }
         val cls = obj.javaClass
         if (!cls.name.startsWith("com.tencent.")) return cls.simpleName
         val fields = Reflect.hierarchyFields(cls, maxDepth = 3)
@@ -121,13 +220,17 @@ object DownloadProbe {
             val formatted = when (v) {
                 is Number, is Boolean -> v.toString()
                 is CharSequence -> "\"${v.toString().take(maxStrLen)}\""
-                is Map<*, *> -> {
-                    val entries = v.entries.take(4).joinToString(",") { (k, mv) ->
-                        "$k=${mv?.toString()?.take(80)}"
-                    }
-                    "{$entries}"
+                is Map<*, *> -> describeArg(v, maxFields = 8, maxStrLen = maxStrLen, maxNestedDepth = (maxNestedDepth - 1).coerceAtLeast(0))
+                is Collection<*> -> if (maxNestedDepth > 0) {
+                    describeArg(v, maxFields = 8, maxStrLen = maxStrLen, maxNestedDepth = maxNestedDepth - 1)
+                } else {
+                    "${v.javaClass.simpleName}(size=${v.size})"
                 }
-                else -> v.javaClass.simpleName
+                else -> if (maxNestedDepth > 0 && v.javaClass.name.startsWith("com.tencent.")) {
+                    describeArg(v, maxFields = 16, maxStrLen = maxStrLen, maxNestedDepth = maxNestedDepth - 1)
+                } else {
+                    v.javaClass.simpleName
+                }
             }
             parts.add("${f.name}=$formatted")
         }

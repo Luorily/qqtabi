@@ -151,16 +151,16 @@ object PicElementRewriter {
         Reflect.writeMember(pic, PIC_TYPE_NAMES, PIC_TYPE_JPEG)
 
         val oldMd5 = Reflect.readString(pic, MD5_NAMES)
-        val md5 = if (!oldMd5.isNullOrEmpty() && oldMd5.all { !it.isLetter() || it.isUpperCase() }) {
-            compressed.md5HexLower.uppercase()
-        } else {
-            compressed.md5HexLower
-        }
+        val md5 = matchCase(compressed.md5HexLower, oldMd5)
         Reflect.writeMember(pic, MD5_NAMES, md5)
 
-        val oldOriginMd5 = Reflect.readString(pic, ORIGIN_MD5_NAMES)
-        if (!oldOriginMd5.isNullOrBlank()) {
-            Reflect.writeMember(pic, ORIGIN_MD5_NAMES, md5)
+        // 仅在「直传压缩图（original=true）」时同步更新 originImageMd5，并保持原有大小写格式；
+        // 非原图通道保留原始 originImageMd5，贴合 QQ 原生 sendMsg 行为。
+        if (bypassQqRecompress) {
+            val oldOriginMd5 = Reflect.readString(pic, ORIGIN_MD5_NAMES)
+            if (!oldOriginMd5.isNullOrBlank()) {
+                Reflect.writeMember(pic, ORIGIN_MD5_NAMES, matchCase(compressed.md5HexLower, oldOriginMd5))
+            }
         }
 
         // QQNT 将 fileName 设为 `<md5>.jpg`，与 md5HexStr 保持严格一致
@@ -170,7 +170,9 @@ object PicElementRewriter {
         // 若开启「避免 QQ 二次重压」，将 original 置 true 让 QQ 直接透传已压好的低清 JPEG
         Reflect.writeMember(pic, ORIGINAL_NAMES, bypassQqRecompress)
 
-        if (Reflect.readInt(pic, THUMB_FILE_SIZE_NAMES) != null) {
+        // 仅当原对象已填入有效 thumbFileSize（> 0）时才同步改写，避免 QQ 传 0 时被篡改为非零
+        val oldThumbSize = Reflect.readInt(pic, THUMB_FILE_SIZE_NAMES)
+        if (oldThumbSize != null && oldThumbSize > 0) {
             Reflect.writeMember(pic, THUMB_FILE_SIZE_NAMES, compressed.sizeBytes.toInt())
         }
 
@@ -185,6 +187,13 @@ object PicElementRewriter {
         }
         return true
     }
+
+    private fun matchCase(lowerHex: String, sample: String?): String =
+        if (!sample.isNullOrEmpty() && sample.all { !it.isLetter() || it.isUpperCase() }) {
+            lowerHex.uppercase()
+        } else {
+            lowerHex
+        }
 
     internal fun normalizeJpgFileName(oldName: String?, fallback: String): String {
         if (oldName.isNullOrBlank()) return fallback

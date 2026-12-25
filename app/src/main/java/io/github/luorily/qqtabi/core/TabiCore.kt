@@ -16,9 +16,12 @@ import io.github.luorily.qqtabi.config.ConfigBridge
 import io.github.luorily.qqtabi.media.DownloadInterceptor
 import io.github.luorily.qqtabi.media.DownloadProbe
 import io.github.luorily.qqtabi.media.DownloadTicketStore
+import io.github.luorily.qqtabi.media.KernelMsgProbeListener
 import io.github.luorily.qqtabi.ui.PhotoPickerInjector
 import io.github.luorily.qqtabi.ui.QqSettingsInjector
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
@@ -49,6 +52,32 @@ object TabiCore {
     @Volatile
     var richMediaHookCount: Int = 0
         internal set
+
+    private val hookedCallbackClasses: MutableSet<Class<*>> = Collections.newSetFromMap(ConcurrentHashMap())
+
+    @Volatile
+    private var lastPicSendElapsedMs: Long = 0L
+
+    fun shouldProbeSend(): Boolean = ConfigBridge.getCachedOrDefault().enableDownloadProbe
+
+    fun markCallbackClassHooked(cls: Class<*>): Boolean = hookedCallbackClasses.add(cls)
+
+    fun onSendCallbackResult(args: List<Any?>) {
+        val cfg = ConfigBridge.getCachedOrDefault()
+        if (!cfg.enableDownloadProbe) return
+        val result = (args.getOrNull(0) as? Number)?.toInt() ?: return
+        val errMsg = args.getOrNull(1) as? String
+        val now = SystemClock.elapsedRealtime()
+        val nearPicSend = now - lastPicSendElapsedMs in 0L..8_000L
+        if (result != 0 || !errMsg.isNullOrEmpty() || nearPicSend) {
+            DownloadProbe.recordLine(
+                ctx = hostApp,
+                processName = processName,
+                stage = "SEND:callback",
+                detail = "result=$result errMsg=${errMsg?.let { "\"$it\"" } ?: "null"} nearPic=$nearPicSend",
+            )
+        }
+    }
 
     fun setProcessName(name: String) {
         processName = name
@@ -83,7 +112,7 @@ object TabiCore {
     /**
      * `MsgService.sendMsg` 前置钩子：当用户在选图栏勾选「低清」时，对普通图片执行重压缩并改写 `PicElement`。
      */
-    fun onSendMsgBefore(args: List<Any?>) {
+    fun onSendMsgBefore(args: List<Any?>, msgService: Any? = null) {
         if (args.size < 3) return
         val elements = args[2] as? ArrayList<*> ?: return
         if (elements.isEmpty()) return
@@ -91,9 +120,13 @@ object TabiCore {
         val nowMs = SystemClock.elapsedRealtime()
         val cfg = ConfigBridge.getCachedOrDefault()
 
-        // 自己发出的消息提前颁发放行票据，防止旅行模式下刚发的图被下载拦截器误挡
         val msgId = (args.getOrNull(0) as? Number)?.toLong() ?: 0L
-        val peerUid = args.getOrNull(1)?.let { ContactResolver.peerUidOf(it) }
+        val contact = args.getOrNull(1)
+        val peerUid = contact?.let { ContactResolver.peerUidOf(it) }
+        val chatType = contact?.let { ContactResolver.chatTypeOf(it) }
+        val msgAttrs = args.getOrNull(3)
+
+        // 自己发出的消息提前颁发放行票据，防止旅行模式下刚发的图被下载拦截器误挡
         if (cfg.travelModeEnabled && msgId != 0L && !peerUid.isNullOrBlank()) {
             ticketStore.grantForElement(
                 peerUid = peerUid,
@@ -104,7 +137,38 @@ object TabiCore {
             )
         }
 
+        val firstPicElem = elements.firstOrNull { e ->
+            e != null && Reflect.readMember(e, listOf("picElement", "PicElement")) != null
+        }
+        val firstPic = firstPicElem?.let { Reflect.readMember(it, listOf("picElement", "PicElement")) }
         val sel = runtimeState.readLowResSelection(nowMs)
+
+        if (cfg.enableDownloadProbe && firstPic != null) {
+            lastPicSendElapsedMs = nowMs
+            KernelMsgProbeListener.trackSentMsgId(msgId)
+            KernelMsgProbeListener.ensureAttached(msgService, hostApp, processName)
+            DownloadProbe.recordSendContext(
+                ctx = hostApp,
+                processName = processName,
+                stage = if (sel.active) "SEND:ctx_lowres" else "SEND:ctx_normal",
+                msgId = msgId,
+                peerUid = peerUid,
+                chatType = chatType,
+                msgElement = firstPicElem,
+                pic = firstPic,
+                msgAttrs = msgAttrs,
+            )
+            if (!sel.active) {
+                DownloadProbe.recordSendEvent(
+                    ctx = hostApp,
+                    processName = processName,
+                    stage = "SEND:normal_pic",
+                    pic = firstPic,
+                    detail = "lowRes=false",
+                )
+            }
+        }
+
         if (!sel.active) return
 
         val app = hostApp ?: return

@@ -18,10 +18,12 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage
 import io.github.luorily.qqtabi.compress.QqSendMsg
 import io.github.luorily.qqtabi.config.ConfigBridge
 import io.github.luorily.qqtabi.core.QqHostStartup
+import io.github.luorily.qqtabi.core.Reflect
 import io.github.luorily.qqtabi.core.TabiCore
 import io.github.luorily.qqtabi.media.RichMediaHookResolver
 import io.github.luorily.qqtabi.ui.QqSettingsInjector
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 /**
  * legacy 风味入口：经典 Xposed API 82（`IXposedHookLoadPackage`）。
@@ -54,10 +56,33 @@ class TabiModuleEntry : IXposedHookLoadPackage {
         val sendMsg = QqSendMsg.resolve(loader)
         XposedBridge.hookMethod(sendMsg, object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
-                TabiCore.onSendMsgBefore(param.args?.toList().orEmpty())
+                val args = param.args?.toList().orEmpty()
+                if (TabiCore.shouldProbeSend()) {
+                    args.getOrNull(4)?.let(::maybeHookSendCallback)
+                }
+                TabiCore.onSendMsgBefore(args, param.thisObject)
             }
         })
         Log.i(TabiCore.TAG, "sendMsg hooked in ${TabiCore.processName}")
+    }
+
+    private fun maybeHookSendCallback(cb: Any) {
+        val cls = cb.javaClass
+        if (!TabiCore.markCallbackClassHooked(cls)) return
+        val onResult = Reflect.findHierarchyMethod(
+            cls,
+            "onResult",
+            Int::class.javaPrimitiveType!!,
+            String::class.java,
+        ) ?: return
+        if (Modifier.isAbstract(onResult.modifiers)) return
+        runCatching {
+            XposedBridge.hookMethod(onResult, object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    TabiCore.onSendCallbackResult(param.args?.toList().orEmpty())
+                }
+            })
+        }
     }
 
     private fun hookRichMediaDownload(loader: ClassLoader): Int {

@@ -78,6 +78,45 @@ class PicElementRewriterTest {
     }
 
     @Test
+    fun keepsZeroThumbSizeAndPreservesOriginMd5WhenNonOriginal() {
+        val tmpDir = File(System.getProperty("java.io.tmpdir"), "qqtabi_test_nonorig_${System.nanoTime()}").apply { mkdirs() }
+        val outImg = File(tmpDir, "compressed.jpg").apply { writeBytes(ByteArray(14_406)) }
+        try {
+            val photo = FakePicElement(
+                picSubType = 0,
+                picType = 1000,
+                sourcePath = "/sdcard/DCIM/a.jpg",
+                thumbFileSize = 0,
+                md5HexStr = "6a5a976f53278530d28ba0acd3a9d059",
+                originImageMd5 = "26ABB1E7F39AC19944E5061C49A757F8",
+                original = false,
+            )
+            val spec = TabiConfig.DEFAULT.copy(bypassQqRecompress = false).compressSpec()
+            PicElementRewriter.rewriteElements(
+                elements = listOf(FakeMsgElement(photo)),
+                cacheBaseDir = tmpDir,
+                spec = spec,
+                compressor = { _, _, _ ->
+                    ImageCompressor.Result.Compressed(
+                        outputFile = outImg,
+                        width = 582,
+                        height = 1280,
+                        sizeBytes = 14_406L,
+                        md5HexLower = "3bd6b56197723dd0a83a53cc07a43cfd",
+                        originalBytes = 24_117L,
+                    )
+                },
+            )
+            assertEquals(0, photo.thumbFileSize)
+            assertEquals("3bd6b56197723dd0a83a53cc07a43cfd", photo.md5HexStr)
+            assertEquals("26ABB1E7F39AC19944E5061C49A757F8", photo.originImageMd5)
+            assertEquals(false, photo.original)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun copiesIntoQqOwnedNtDataOriDirWhenSourceIsInsideNtData() {
         val tmpRoot = File(System.getProperty("java.io.tmpdir"), "qqtabi_nt_${System.nanoTime()}")
         val oriDir = File(tmpRoot, "com.tencent.mobileqq/nt_data/Pic/2026-12/Ori").apply { mkdirs() }

@@ -17,11 +17,13 @@ import io.github.libxposed.api.XposedModuleInterface
 import io.github.luorily.qqtabi.compress.QqSendMsg
 import io.github.luorily.qqtabi.config.ConfigBridge
 import io.github.luorily.qqtabi.core.QqHostStartup
+import io.github.luorily.qqtabi.core.Reflect
 import io.github.luorily.qqtabi.core.TabiCore
 import io.github.luorily.qqtabi.media.RichMediaHookResolver
 import io.github.luorily.qqtabi.ui.QqSettingsInjector
 import java.lang.reflect.Executable
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 /**
  * modern 风味入口：官方 libxposed API 101（`XposedModule`）。
@@ -59,11 +61,35 @@ class TabiModuleEntry : XposedModule() {
         hook(sendMsg).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept(object : XposedInterface.Hooker {
                 override fun intercept(chain: XposedInterface.Chain): Any? {
-                    TabiCore.onSendMsgBefore(chain.args)
+                    if (TabiCore.shouldProbeSend()) {
+                        chain.args.getOrNull(4)?.let(::maybeHookSendCallback)
+                    }
+                    TabiCore.onSendMsgBefore(chain.args, chain.thisObject)
                     return chain.proceed()
                 }
             })
         Log.i(TabiCore.TAG, "sendMsg hooked in ${TabiCore.processName}")
+    }
+
+    private fun maybeHookSendCallback(cb: Any) {
+        val cls = cb.javaClass
+        if (!TabiCore.markCallbackClassHooked(cls)) return
+        val onResult = Reflect.findHierarchyMethod(
+            cls,
+            "onResult",
+            Int::class.javaPrimitiveType!!,
+            String::class.java,
+        ) ?: return
+        if (Modifier.isAbstract(onResult.modifiers)) return
+        runCatching {
+            hook(onResult).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(object : XposedInterface.Hooker {
+                    override fun intercept(chain: XposedInterface.Chain): Any? {
+                        TabiCore.onSendCallbackResult(chain.args)
+                        return chain.proceed()
+                    }
+                })
+        }
     }
 
     private fun hookRichMediaDownload(loader: ClassLoader): Int {

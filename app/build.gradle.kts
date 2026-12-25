@@ -28,7 +28,7 @@ android {
         minSdk = 23
         targetSdk = 35
         versionCode = 10_000 + gitCommitCount()
-        versionName = "0.1.2"
+        versionName = "0.1.3"
     }
 
     buildFeatures {
